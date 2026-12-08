@@ -20,6 +20,7 @@ import AtividadesPage from "@/pages/AtividadesPage";
 import AlocacaoPage from "@/pages/AlocacaoPage";
 import MateriaisPage from "@/pages/MateriaisPage";
 import ListaFaltasPage from "@/pages/ListaFaltasPage";
+import ListaFaltasKanbanPage from "@/pages/ListaFaltasKanbanPage";
 import CalendarioPage from "@/pages/CalendarioPage";
 import HoraExtraPage from "@/pages/HoraExtraPage";
 import AbsenteismoPage from "@/pages/AbsenteismoPage";
@@ -61,6 +62,7 @@ export default function App() {
               />
               <Route path="/materiais" element={<MateriaisPage />} />
               <Route path="/lista-faltas" element={<ListaFaltasPage />} />
+              <Route path="/lista-faltas-kanban" element={<ListaFaltasKanbanPage />} />
               <Route path="/calendario" element={<CalendarioPage />} />
               <Route path="/hora-extra" element={<HoraExtraPage />} />
               <Route path="/absenteismo" element={<AbsenteismoPage />} />
