@@ -1,7 +1,8 @@
 // src/components/meu-orcamento/DreTabela.tsx
 // O DRE dos centros do gestor: grupo → pacote → natureza, com o orçado do
 // ano, o orçado e o realizado até o último mês fechado e o desvio. Abre por
-// nível, como o DRE da área na diretoria.
+// nível, como o DRE da área na diretoria; a natureza abre o detalhe até o
+// documento (DetalheNatureza).
 import * as React from "react";
 import { ChevronRight } from "lucide-react";
 
@@ -15,7 +16,12 @@ import { brlSinal, TD, TDN, TH, THEAD_CLS, THEAD_TR, THN, tomDoDesvio } from "./
 /** Reais inteiros: o número continua completo e a tabela cabe no tablet. */
 const R0 = { decimals: 0 } as const;
 
-export function DreTabela({ dre, fechados }: { dre: LinhaDRE[]; fechados: number }) {
+export function DreTabela({ dre, fechados, onAbrir }: {
+  dre: LinhaDRE[];
+  fechados: number;
+  /** Abre o detalhe de uma natureza. Sem mês fechado não há o que detalhar. */
+  onAbrir?: (l: LinhaDRE) => void;
+}) {
   const [abertos, setAbertos] = React.useState<ReadonlySet<string>>(() => new Set(dre.filter(l => l.tipo === "grupo").map(l => l.id)));
   const alternar = (id: string) => setAbertos(s => {
     const n = new Set(s);
@@ -63,6 +69,11 @@ export function DreTabela({ dre, fechados }: { dre: LinhaDRE[]; fechados: number
                         className="-ml-0.5 flex items-center gap-1 rounded text-left hover:text-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
                         <ChevronRight className={cn("h-4 w-4 shrink-0 transition-transform", abertos.has(l.id) && "rotate-90")} aria-hidden="true" />
                         <span>{l.rotulo}</span>
+                      </button>
+                    ) : onAbrir && fechados > 0 && l.tipo === "natureza" ? (
+                      <button type="button" onClick={() => onAbrir(l)} title="Ver os lançamentos até o documento"
+                        className="rounded text-left text-muted-foreground underline decoration-dotted underline-offset-4 hover:text-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                        {l.rotulo}
                       </button>
                     ) : (
                       <span className={cn(nivel > 1 && "text-muted-foreground")}>{l.rotulo}</span>

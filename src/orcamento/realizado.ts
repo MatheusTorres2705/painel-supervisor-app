@@ -22,11 +22,11 @@ export const LOTE_APROPRIACAO_CUSTO = 100;
 /** Natureza das linhas de um pacote contábil sem natureza cadastrada. */
 export const NATUREZA_DO_CONTABIL = -1;
 
-const prefixoSeguro = (c: string) => /^[0-9.]+$/.test(c);
+export const prefixoSeguro = (c: string) => /^[0-9.]+$/.test(c);
 
 // ── Financeiro ───────────────────────────────────────────────────────────────
 
-function sqlLinhasDespesaEntre(ini: { ano: number; mes: number }, fim: { ano: number; mes: number }, filtroBase = ""): string {
+export function sqlLinhasDespesaEntre(ini: { ano: number; mes: number }, fim: { ano: number; mes: number }, filtroBase = ""): string {
   return `
 WITH BASE AS (
   SELECT FIN.NUFIN, FIN.NUNOTA, FIN.DTNEG, FIN.VLRDESDOB, FIN.CODCENCUS, FIN.CODNAT, FIN.CODPARC, FIN.HISTORICO
@@ -158,9 +158,9 @@ async function realizadoEstoque(
 // ── Folha (fonte P) ──────────────────────────────────────────────────────────
 
 /** Provento e neutro somam; desconto subtrai. */
-const SQL_VALOR_EVENTO = "FOL.VLREVENTO * CASE FOL.TIPEVENTO WHEN -1 THEN -1 ELSE 1 END";
+export const SQL_VALOR_EVENTO = "FOL.VLREVENTO * CASE FOL.TIPEVENTO WHEN -1 THEN -1 ELSE 1 END";
 
-function sqlFolhaEntre(ini: { ano: number; mes: number }, fim: { ano: number; mes: number }): string {
+export function sqlFolhaEntre(ini: { ano: number; mes: number }, fim: { ano: number; mes: number }): string {
   return `FROM TFPFOL FOL
      JOIN TFPEVE EVE ON EVE.CODEVENTO = FOL.CODEVENTO
      JOIN TFPFUN FUN ON FUN.CODEMP = FOL.CODEMP AND FUN.CODFUNC = FOL.CODFUNC

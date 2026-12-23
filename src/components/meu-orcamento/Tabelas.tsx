@@ -2,15 +2,19 @@
 // As tabelas da página "Meu orçamento": os centros do gestor (com o efeito
 // na tarifa), os projetos de CAPEX, as ações em aberto, os pedidos que
 // comprometem o orçamento e as naturezas que mais passaram do orçado.
+import { ChevronRight } from "lucide-react";
+import { Link } from "react-router-dom";
+
 import { Badge } from "@/components/ui/badge";
 import { brl, DASH, int, num, pct } from "@/lib/formatDiretoria";
 import { MESES_CURTO } from "@/lib/datetime";
 import { toneBadge, toneText, type Tone } from "@/lib/tone";
 import { cn } from "@/lib/utils";
-import { NOME_STATUS, NOME_TIPO, PAYBACK_MAXIMO } from "@/orcamento/capex";
+import { NOME_TIPO, PAYBACK_MAXIMO } from "@/orcamento/capex";
 import type { DesvioNatureza } from "@/orcamento/regras";
 import type { ProjetoDoGestor, ResumoCentro } from "@/orcamento/resumo";
 import { STATUS_ACAO, type Acao, type PedidoAberto } from "@/orcamento/tipos";
+import { StatusCapexBadge } from "./capex/Campos";
 import { brlSinal, TD, TDN, TH, THEAD_CLS, THEAD_TR, THN, tomDoDesvio, zebra } from "./estilo";
 
 const NOME_TIPO_PLANTA: Record<string, string> = { G: "Galpão", F: "Fábrica interna", C: "Compartilhada", S: "SG&A" };
@@ -93,12 +97,15 @@ export function CapexTabela({ projetos }: { projetos: ProjetoDoGestor[] }) {
             return (
               <tr key={c.nucapex} className={cn("border-t border-border/60 align-top", zebra(i))}>
                 <td className={TD}>
-                  <div className="font-medium">{c.codigo} · {c.titulo}</div>
+                  <Link to={`/meu-orcamento/capex/${c.nucapex}`}
+                    className="font-medium underline decoration-dotted underline-offset-4 hover:text-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                    {c.codigo} · {c.titulo || "Sem título"}
+                  </Link>
                   <div className="text-2xs text-muted-foreground">
                     {NOME_TIPO[c.tipo]} · {c.ano}{c.centro ? ` · ${c.centro}` : ""}{c.responsavel ? ` · ${c.responsavel}` : ""}
                   </div>
                 </td>
-                <td className={TDN}>{l ? brl(l.aprovado, { decimals: 0 }) : <span className="text-muted-foreground">{brl(c.valor, { decimals: 0 })} pedido</span>}</td>
+                <td className={TDN}>{l ? brl(l.aprovado, { decimals: 0 }) : <span className="text-muted-foreground">{brl(c.valor, { decimals: 0 })} {c.status === "R" ? "no rascunho" : "pedido"}</span>}</td>
                 <td className={TDN}>{real ? brl(real.realizado, { decimals: 0 }) : DASH}</td>
                 <td className={cn(TDN, "hidden xl:table-cell")}>{real ? brl(real.comprometido, { decimals: 0 }) : DASH}</td>
                 <td className={cn(TDN, l?.saldo != null && l.saldo < -0.005 && toneText.danger)}>{l?.saldo != null ? brl(l.saldo, { decimals: 0 }) : DASH}</td>
@@ -106,7 +113,7 @@ export function CapexTabela({ projetos }: { projetos: ProjetoDoGestor[] }) {
                   {l ? (
                     <Badge className="whitespace-nowrap" variant={toneBadge[TOM_FAROL[l.farol.tom]]} title={l.farol.motivos.join(" ") || undefined}>{l.farol.rotulo}</Badge>
                   ) : (
-                    <Badge className="whitespace-nowrap" variant="muted">{NOME_STATUS[c.status]}</Badge>
+                    <StatusCapexBadge status={c.status} />
                   )}
                   {l && l.totalMarcos > 0 && (
                     <div className="mt-1 whitespace-nowrap text-2xs text-muted-foreground">
@@ -220,23 +227,40 @@ export function PedidosTabela({ pedidos }: { pedidos: PedidoAberto[] }) {
   );
 }
 
-export function DesviosLista({ desvios }: { desvios: DesvioNatureza[] }) {
+export function DesviosLista({ desvios, onAbrir }: { desvios: DesvioNatureza[]; onAbrir?: (d: DesvioNatureza) => void }) {
   return (
     <ol className="divide-y divide-border">
-      {desvios.map((d, i) => (
-        <li key={`${d.cr}-${d.pacote}-${d.natureza}`} className="flex items-start justify-between gap-3 px-4 py-2.5 text-sm">
-          <div className="min-w-0">
-            <div className="font-medium"><span className="tabular text-muted-foreground">{i + 1}.</span> {d.natureza}</div>
-            <div className="text-2xs text-muted-foreground">{d.pacote} · {d.area}</div>
-          </div>
-          <div className="shrink-0 text-right">
-            <div className={cn("tabular font-medium", toneText.danger)}>{brlSinal(d.t.desvio, { decimals: 0 })}</div>
-            <div className="tabular text-2xs text-muted-foreground">
-              {d.t.orcComparavel ? `${pct(d.t.pctDesvio, { signed: true })} sobre ${brl(d.t.orcComparavel, { decimals: 0 })}` : "sem meta"}
+      {desvios.map((d, i) => {
+        const conteudo = (
+          <>
+            <div className="min-w-0">
+              <div className="font-medium"><span className="tabular text-muted-foreground">{i + 1}.</span> {d.natureza}</div>
+              <div className="text-2xs text-muted-foreground">{d.pacote} · {d.area}</div>
             </div>
-          </div>
-        </li>
-      ))}
+            <div className="flex shrink-0 items-start gap-1 text-right">
+              <div>
+                <div className={cn("tabular font-medium", toneText.danger)}>{brlSinal(d.t.desvio, { decimals: 0 })}</div>
+                <div className="tabular text-2xs text-muted-foreground">
+                  {d.t.orcComparavel ? `${pct(d.t.pctDesvio, { signed: true })} sobre ${brl(d.t.orcComparavel, { decimals: 0 })}` : "sem meta"}
+                </div>
+              </div>
+              {onAbrir ? <ChevronRight className="mt-0.5 h-4 w-4 text-muted-foreground" aria-hidden="true" /> : null}
+            </div>
+          </>
+        );
+        return (
+          <li key={`${d.cr}-${d.codpacote}-${d.codnat}`}>
+            {onAbrir ? (
+              <button type="button" onClick={() => onAbrir(d)} title="Ver os lançamentos até o documento"
+                className="flex w-full items-start justify-between gap-3 px-4 py-2.5 text-left text-sm hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
+                {conteudo}
+              </button>
+            ) : (
+              <div className="flex items-start justify-between gap-3 px-4 py-2.5 text-sm">{conteudo}</div>
+            )}
+          </li>
+        );
+      })}
     </ol>
   );
 }

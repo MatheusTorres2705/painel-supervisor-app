@@ -58,8 +58,10 @@ function paraCapex(r: Record<string, unknown>): Capex {
 
 /**
  * As One Pages do gestor, de qualquer ano: ele é o responsável
- * (AD_CAPEX.CODUSURESP) ou o centro dela é um dos dele. Rascunhos e
- * canceladas ficam de fora: o rascunho ainda não é pedido de ninguém.
+ * (AD_CAPEX.CODUSURESP) ou o centro dela é um dos dele. Canceladas ficam de
+ * fora; rascunho, só o dele (responsável ou quem lançou): o rascunho de
+ * outra pessoa ainda não é pedido de ninguém. O que pede ação dele vem
+ * primeiro: devolvida, rascunho, aguardando a Diretoria.
  */
 export async function capexDoGestor(codusu: number, centros: number[]): Promise<Capex[]> {
   const crs = [...new Set(centros.filter(c => Number.isFinite(c) && c > 0))];
@@ -69,8 +71,10 @@ export async function capexDoGestor(codusu: number, centros: number[]): Promise<
     `FROM AD_CAPEX X
      LEFT JOIN TSICUS C ON C.CODCENCUS = X.CODCENCUS
      LEFT JOIN TSIUSU U ON U.CODUSU = X.CODUSURESP
-     WHERE (${deQuem}) AND X.STATUS NOT IN ('R', 'X')
-     ORDER BY X.ANO DESC, X.CODIGO`,
+     WHERE X.STATUS <> 'X'
+       AND (((${deQuem}) AND X.STATUS <> 'R')
+         OR (X.STATUS = 'R' AND (X.CODUSURESP = ${Number(codusu)} OR X.CODUSU = ${Number(codusu)})))
+     ORDER BY CASE X.STATUS WHEN 'V' THEN 0 WHEN 'R' THEN 1 WHEN 'E' THEN 2 ELSE 3 END, X.ANO DESC, X.CODIGO`,
   );
   return rows.map(paraCapex);
 }

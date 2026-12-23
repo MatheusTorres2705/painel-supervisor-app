@@ -7,7 +7,8 @@
 // (ver docs/MEU-ORCAMENTO.md). Sem meta na versão, a página diz isso em vez
 // de mostrar desvio: o realizado inteiro pareceria estouro.
 import * as React from "react";
-import { Building2, CircleDollarSign, Landmark, PiggyBank, Receipt, TrendingUp, Wallet } from "lucide-react";
+import { Link } from "react-router-dom";
+import { Building2, CircleDollarSign, FilePlus2, Landmark, PiggyBank, Receipt, TrendingUp, Wallet } from "lucide-react";
 
 import { useAuth } from "@/auth/AuthProvider";
 import { Alert } from "@/components/ui/alert";
@@ -21,6 +22,7 @@ import { PageHeader } from "@/components/patterns/PageHeader";
 import { StatCard } from "@/components/patterns/StatCard";
 import { Secao } from "@/components/meu-orcamento/comum";
 import { brlAutoSinal, tomDoDesvio } from "@/components/meu-orcamento/estilo";
+import { DetalheNatureza, type AlvoDetalhe } from "@/components/meu-orcamento/DetalheNatureza";
 import { DreTabela } from "@/components/meu-orcamento/DreTabela";
 import { GraficoMensal } from "@/components/meu-orcamento/GraficoMensal";
 import { ImpactoCapex, ImpactoEbit, ImpactoTarifa } from "@/components/meu-orcamento/Impactos";
@@ -57,6 +59,11 @@ export default function MeuOrcamentoPage() {
   const r = React.useMemo(() => (cad && dv ? resumirOrcamento(cad, dv) : null), [cad, dv]);
   const c = React.useMemo(() => (capexCarga?.dados ? resumirCapex(capexCarga.dados) : null), [capexCarga]);
   const carregandoVersao = temCentros && !vCarga?.erro && !dv;
+  const [alvo, setAlvo] = React.useState<AlvoDetalhe | null>(null);
+  const nomeCR = React.useCallback(
+    (cr: number) => cad?.centros.find(x => x.codcencus === cr)?.descricao,
+    [cad],
+  );
 
   if (codusu == null) {
     return (
@@ -73,6 +80,9 @@ export default function MeuOrcamentoPage() {
   const real = dv && dv.real !== "naoSeAplica" ? dv.real : null;
   const horasErro = dv && dv.horas !== "naoSeAplica" && dv.horas?.erro ? dv.horas.erro : null;
   const pedidosErro = dv && dv.pedidos !== "naoSeAplica" && dv.pedidos?.erro ? dv.pedidos.erro : null;
+  // O detalhe compõe a linha com o realizado lido: sem ele, não abre.
+  const rowsReal = real?.dados?.rows ?? null;
+  const podeAbrir = !!(rowsReal && r && r.fechados > 0);
   const anoAtual = new Date().getFullYear();
   const desvioTom = tomDoDesvio(r?.ytd.desvio ?? null);
 
@@ -187,7 +197,11 @@ export default function MeuOrcamentoPage() {
                       </Secao>
                       <Secao titulo="Onde o gasto passou do orçado" semPadding
                         descricao={r.fechados ? `As naturezas com maior desvio até ${ate}, centro a centro.` : undefined}>
-                        {r.desvios.length ? <DesviosLista desvios={r.desvios} /> : (
+                        {r.desvios.length ? (
+                          <DesviosLista desvios={r.desvios} onAbrir={podeAbrir ? d => setAlvo({
+                            codpacote: d.codpacote, codnat: d.codnat, natureza: d.natureza, crs: [d.cr], orc: d.orc, real: d.real,
+                          }) : undefined} />
+                        ) : (
                           <EmptyState title={r.fechados ? "Nenhuma natureza acima do orçado" : "Sem mês fechado"}
                             description={r.semMeta && r.fechados ? "Sem meta, todo gasto apareceria aqui: a lista espera a carga das metas." : undefined} />
                         )}
@@ -195,8 +209,14 @@ export default function MeuOrcamentoPage() {
                     </div>
 
                     <Secao titulo="DRE dos seus centros" semPadding
-                      descricao="Grupo → pacote → natureza. O orçado é a meta da área; o realizado conta só a fonte de cada pacote, como na diretoria.">
-                      {r.dre.length > 1 ? <DreTabela dre={r.dre} fechados={r.fechados} /> : (
+                      descricao="Grupo → pacote → natureza. O orçado é a meta da área; o realizado conta só a fonte de cada pacote, como na diretoria. Toque numa natureza para ver os lançamentos até o documento.">
+                      {r.dre.length > 1 ? (
+                        <DreTabela dre={r.dre} fechados={r.fechados} onAbrir={podeAbrir ? l => {
+                          if (l.codpacote && l.codnat != null && l.crs?.length) {
+                            setAlvo({ codpacote: l.codpacote, codnat: l.codnat, natureza: l.rotulo, crs: l.crs, orc: l.orc, real: l.real });
+                          }
+                        } : undefined} />
+                      ) : (
                         <EmptyState title="Nenhuma meta nem gasto nos seus centros nesta versão" />
                       )}
                     </Secao>
@@ -227,16 +247,26 @@ export default function MeuOrcamentoPage() {
             )}
 
             <Secao titulo="CAPEX" semPadding
-              descricao="One Pages em que você é o responsável ou que são de um centro seu. Real: títulos e pedidos do projeto do Sankhya, como no acompanhamento da diretoria.">
+              descricao="One Pages em que você é o responsável ou que são de um centro seu, e os seus rascunhos. Real: títulos e pedidos do projeto do Sankhya, como no acompanhamento da diretoria."
+              acao={
+                <Button size="sm" asChild>
+                  <Link to="/meu-orcamento/capex/nova"><FilePlus2 aria-hidden="true" /> Nova One Page</Link>
+                </Button>
+              }>
               <AsyncBoundary loading={!capexCarga} error={capexCarga?.erro} onRetry={recarregarCapex}
                 isEmpty={!!c && !c.projetos.length} emptyTitle="Nenhuma One Page sua ou dos seus centros"
-                emptyDescription="Rascunhos e One Pages canceladas não aparecem aqui.">
+                emptyDescription="Para pedir um investimento, lance uma One Page: você grava o rascunho e envia à Diretoria quando estiver completa.">
                 {c && <CapexTabela projetos={c.projetos} />}
               </AsyncBoundary>
             </Secao>
           </div>
         )}
       </AsyncBoundary>
+
+      {alvo && cad && rowsReal && r && versao && (
+        <DetalheNatureza alvo={alvo} ano={versao.ano} fechados={r.fechados} rows={rowsReal}
+          pacotes={cad.pacotes} cons={cad.cons} nomeCR={nomeCR} onClose={() => setAlvo(null)} />
+      )}
     </div>
   );
 }

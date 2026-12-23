@@ -27,6 +27,7 @@ import AbsenteismoPage from "@/pages/AbsenteismoPage";
 import ControlePresencaPage from "@/pages/ControlePresencaPage";
 import PlanoAcaoPage from "@/pages/PlanoAcaoPage";
 import MeuOrcamentoPage from "@/pages/MeuOrcamentoPage";
+import MeuCapexPage from "@/pages/MeuCapexPage";
 
 export default function App() {
   return (
@@ -71,6 +72,7 @@ export default function App() {
               <Route path="/controle-presenca" element={<ControlePresencaPage />} />
               <Route path="/plano-acao" element={<PlanoAcaoPage />} />
               <Route path="/meu-orcamento" element={<MeuOrcamentoPage />} />
+              <Route path="/meu-orcamento/capex/:nucapex" element={<MeuCapexPage />} />
             </Route>
 
             {/* Redirects — o catch-all vem por último. */}

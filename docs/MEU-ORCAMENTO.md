@@ -1,11 +1,12 @@
 # Meu orçamento
 
-Página `/meu-orcamento`: o orçamento, o CAPEX e os impactos dos centros de resultado de que o usuário logado é o responsável.
+Página `/meu-orcamento`: o orçamento, o CAPEX e os impactos dos centros de resultado de que o usuário logado é o responsável. Cada natureza abre até o documento, e o líder lança e envia One Pages de CAPEX em `/meu-orcamento/capex/:nucapex` (`nova` para uma nova).
 
 ## Quem vê o quê
 
 - **Centros do gestor:** são os do `TSICUS.CODUSURESP` igual ao `codusu` do login. É o campo nativo "Usuário Responsável" do centro de resultado, o mesmo do Orçamento por área da diretoria. Quem não é responsável de nenhum centro vê um aviso; quem cadastra é a Controladoria.
-- **CAPEX:** entram as One Pages com `AD_CAPEX.CODUSURESP` igual ao usuário ou com `CODCENCUS` num centro dele. Rascunho (R) e cancelada (X) ficam de fora.
+- **CAPEX:** entram as One Pages com `AD_CAPEX.CODUSURESP` igual ao usuário ou com `CODCENCUS` num centro dele. Cancelada (X) fica de fora. Rascunho (R), só o dele (`CODUSURESP` ou `CODUSU` igual ao usuário): o rascunho de outra pessoa ainda não é pedido de ninguém. Devolvida e rascunho vêm primeiro, porque pedem ação dele.
+- **One Page aberta pelo endereço:** só a dele (responsável ou quem lançou) ou de um centro dele, a mesma regra da lista.
 
 ## A cópia da diretoria (manter em sincronia)
 
@@ -19,6 +20,10 @@ A pasta `src/orcamento/` é cópia das regras do `painel-diretoria`, para os nú
 | `regras.ts` | `lib/orcamento/acompanhamento.ts`, `dre.ts`, `responsaveis.ts`, `components/orcamento/derivados.ts` |
 | `capex.ts` | `lib/capex.ts` (commit 0580c2c9), só com o import do `brl` trocado |
 | `capexLeituras.ts` | `services/capexService.ts` e `capexRealService.ts` |
+| `capexGravacao.ts` | `services/capexService.ts` (gravar, enviar, cancelar, registrar entrega) e `orcamentoService.ts` (`gravar`, `agoraSankhya`) |
+| `detalhe.ts` | `services/detalheRealizadoService.ts` e `titulosDaArea`/`eventosDaArea` de `acompanhamentoService.ts`, **sem** `funcionariosDoEvento` |
+| `regras.ts` (`composicaoDoRealizado`) | `lib/orcamento/acompanhamento.ts`, com um conjunto de centros no lugar de um |
+| `components/meu-orcamento/capex/*` | `components/capex/` (`CronogramaEditor`, `HrnEditor`, `OnePageVista`, `EntregaModal`) e `pages/CapexProjetoPage.tsx` |
 
 As regras copiadas:
 
@@ -61,8 +66,31 @@ Sem meta para os centros na versão, a página diz "sem meta" e deixa em branco 
    **Não é a tarifa real da diretoria.** Lá o denominador são as horas de avanço do barco. A página diz isso ao lado do número.
 3. **CAPEX:** o aprovado, o realizado e o comprometido do projeto do Sankhya, o saldo, o farol (`lerProjeto`) e os marcos vencidos. Mostra também o retorno prometido: benefício líquido anual e payback (`retorno`), o KPI atual → meta. Segurança não exige retorno. O retorno entregue só é conferido no encerramento (fase 3 do CAPEX na diretoria).
 
+## Detalhe da natureza
+
+Tocar numa natureza do DRE (ou num item de "Onde o gasto passou do orçado") abre o detalhe, como o da área na diretoria:
+
+- **A conta primeiro:** de que se compõe o realizado da linha — títulos lançados nos centros, parte recebida de encargo repartido, eventos da folha, contábil e estoque. Cada lista confere a sua soma contra a parcela e diz a diferença se não bater.
+- **Títulos:** cada um abre o rateio, a nota de origem e os itens.
+- **Folha: só por evento**, com quantas pessoas e o total. Não abre por funcionário, porque mostraria o salário de cada pessoa da equipe (decisão de 23/12/2026). A diretoria abre; aqui, não.
+- **Meses:** a faixa de meses filtra as listas; sem mês, vale de janeiro ao último mês fechado. Sem mês fechado, a natureza não abre.
+
+Conferido em 23/12/2026 (versão 3, responsáveis 2338, 673 e 15, 42 linhas, ano e mês isolado): soma de cada lista = parcela, e composição = linha do DRE.
+
+## Lançamento de One Page (CAPEX)
+
+O líder lança a One Page **como responsável**, para **qualquer centro** (os dele vêm primeiro no seletor). As pendências para enviar, o saldo da verba e as recusas são as mesmas da diretoria (`pendenciasParaEnviar`, `resumoPorTipo`, releitura da situação antes de gravar).
+
+- **Rascunho e devolvida:** ele edita, grava e envia. Devolvida, corrige e reenvia. Só o responsável envia; o serviço relê o responsável antes de gravar, não só a tela.
+- **Antes da decisão:** pode cancelar, com o motivo no histórico. Nada é apagado: vira STATUS X.
+- **Aprovada:** registra (ou desfaz) a entrega dos marcos. O plano aprovado não muda.
+- **Fica na diretoria:** aprovar, devolver, reprovar e vincular o projeto do Sankhya.
+- Botão desligado diz o motivo no `title` e em texto embaixo (o botão desligado não recebe o ponteiro, então o `title` fica num invólucro).
+
+Teste de gravação em 23/12/2026, autorizado: rascunho, recusas, troca de marco, envio, devolução, correção, reenvio, aprovação simulada, entrega e um rascunho cancelado, mais uma One Page gravada pela própria tela. Tudo excluído depois; backup e log em `backup-orcamento-2027/2026-12-23-capex-lider/`.
+
 ## Operação
 
-A produção é o Vite dev server atrás do Caddy (3120 → 3121). Um `git pull` no servidor publica e recarrega os clientes conectados, então publique fora do horário de reunião.
+A produção (`https://sankhya.nxboats.com.br:3120`) é um **build** servido pelo Caddy: publicar é `git pull` + build no servidor. Publique fora do horário de reunião.
 
 A página lê o realizado da empresa inteira quando o ano tem mês fechado. É a leitura mais pesada e leva alguns segundos.

@@ -72,6 +72,46 @@ export function contaNoPacote(r: RealizadoRow, pacotes: Pacote[]): Pacote | unde
 
 const pacotesOrcados = (pacotes: Pacote[]) => pacotes.filter(p => p.grupo !== "FORA");
 
+/**
+ * De que se compõe o realizado de uma natureza nas áreas pedidas, no período:
+ * os títulos lançados nos centros delas, a parte que receberam de um encargo
+ * repartido (e de quanto ele era na empresa), os eventos da folha, o contábil
+ * e o estoque. A soma é o número da linha; o detalhe mostra cada parcela com
+ * a lista que a forma. Cópia de `composicaoDoRealizado` da diretoria
+ * (lib/orcamento/acompanhamento.ts), com um conjunto de áreas no lugar de uma.
+ */
+export type Composicao = {
+  titulos: number;
+  repartido: number;
+  /** O encargo inteiro na empresa, no período (todas as áreas). */
+  repartidoTotal: number;
+  /** Proporção usada na repartição; `null` se nada foi repartido. */
+  baseRepartida: "desconto" | "folha" | "titulos" | null;
+  eventos: number;
+  contabil: number;
+  estoque: number;
+  total: number;
+};
+
+export function composicaoDoRealizado({ rows, pacotes, cons, codpacote, crs, codnat, mesIni, mesFim }: {
+  rows: RealizadoRow[]; pacotes: Pacote[]; cons: Consolidador;
+  codpacote: string; crs: ReadonlySet<number>; codnat: number; mesIni: number; mesFim: number;
+}): Composicao {
+  const c: Composicao = { titulos: 0, repartido: 0, repartidoTotal: 0, baseRepartida: null, eventos: 0, contabil: 0, estoque: 0, total: 0 };
+  for (const r of rows) {
+    if (r.codnat !== codnat || r.mes < mesIni || r.mes > mesFim) continue;
+    if (contaNoPacote(r, pacotes)?.codigo !== codpacote) continue;
+    if (r.repartido) { c.repartidoTotal += r.valor; c.baseRepartida = r.repartido; }
+    if (!crs.has(cons.de(r.codcencus))) continue;
+    if (r.origem === "F") { if (r.repartido) c.repartido += r.valor; else c.titulos += r.valor; }
+    else if (r.origem === "P") c.eventos += r.valor;
+    else if (r.origem === "C") c.contabil += r.valor;
+    else if (r.origem === "E") c.estoque += r.valor;
+    c.total += r.valor;
+  }
+  return c;
+}
+
 // ── Árvore pacote → área → natureza ──────────────────────────────────────────
 
 export type NoNatureza = { codnat: number; nome: string; fixo: Vetor12; real: Vetor12 };
@@ -138,6 +178,10 @@ export type LinhaDRE = {
   real: (number | null)[];
   filhos?: LinhaDRE[];
   semLeitura?: boolean;
+  /** Só na natureza: o pacote, a natureza e as áreas do gestor em que ela aparece (para abrir o detalhe). */
+  codpacote?: string;
+  codnat?: number;
+  crs?: number[];
 };
 
 const SEM_LEITURA: (number | null)[] = Array(12).fill(null);
@@ -161,17 +205,19 @@ export function montarDREGestor({ arvore, crs, semLeitura }: { arvore: NoPacote[
     for (const no of arvore.filter(x => x.p.grupo === g.grupo)) {
       const areas = no.areas.filter(a => crs.has(a.cr));
       if (!areas.length) continue;
-      const nats = new Map<number, { nome: string; fixo: Vetor12; real: Vetor12 }>();
+      const nats = new Map<number, { nome: string; fixo: Vetor12; real: Vetor12; crs: number[] }>();
       for (const a of areas) for (const x of a.naturezas) {
-        const e = nats.get(x.codnat) ?? { nome: x.nome, fixo: zeros(), real: zeros() };
+        const e = nats.get(x.codnat) ?? { nome: x.nome, fixo: zeros(), real: zeros(), crs: [] };
         e.fixo = somar(e.fixo, x.fixo);
         e.real = somar(e.real, x.real);
+        if (temNumero({ orc: x.fixo, real: x.real })) e.crs.push(a.cr);
         nats.set(x.codnat, e);
       }
       const sem = semLeitura.has(no.p.codigo);
       const filhos: LinhaDRE[] = [...nats].map(([codnat, e]) => ({
         id: `n:${no.p.codigo}:${codnat}`, nivel: 2 as const, tipo: "natureza" as const, rotulo: e.nome,
         orc: e.fixo, real: sem ? SEM_LEITURA : e.real,
+        codpacote: no.p.codigo, codnat, crs: e.crs,
       })).filter(temNumero).sort((x, y) => soma12(y.orc) + soma12Real(y.real) - soma12(x.orc) - soma12Real(x.real));
       const l: LinhaDRE = {
         id: `p:${no.p.codigo}`, nivel: 1, tipo: "pacote", rotulo: no.p.descricao || no.p.codigo, grupo: g.grupo,
@@ -237,7 +283,11 @@ export function leituraDesvio(desvio: number | null): { tom: "bad" | "ok" | "neu
   return desvio > 0 ? { tom: "bad", texto: "Acima do orçado" } : { tom: "ok", texto: "Abaixo do orçado" };
 }
 
-export type DesvioNatureza = { pacote: string; area: string; cr: number; natureza: string; t: Totais };
+export type DesvioNatureza = {
+  pacote: string; area: string; cr: number; natureza: string; t: Totais;
+  /** Para abrir o detalhe. */
+  codpacote: string; codnat: number; orc: Vetor12; real: Vetor12;
+};
 
 /**
  * As naturezas que mais passaram do orçado nos meses fechados, nas áreas do
@@ -256,7 +306,10 @@ export function maioresDesvios({ arvore, crs, fechados, semLeitura, limite = 5 }
       if (!crs.has(a.cr)) continue;
       for (const x of a.naturezas) {
         const t = totais({ orc: x.fixo, real: x.real }, 1, fechados, fechados);
-        if (t.desvio != null && t.desvio > 0.5) out.push({ pacote: no.p.descricao || no.p.codigo, area: a.nome, cr: a.cr, natureza: x.nome, t });
+        if (t.desvio != null && t.desvio > 0.5) out.push({
+          pacote: no.p.descricao || no.p.codigo, area: a.nome, cr: a.cr, natureza: x.nome, t,
+          codpacote: no.p.codigo, codnat: x.codnat, orc: x.fixo, real: x.real,
+        });
       }
     }
   }
