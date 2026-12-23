@@ -26,6 +26,7 @@ import HoraExtraPage from "@/pages/HoraExtraPage";
 import AbsenteismoPage from "@/pages/AbsenteismoPage";
 import ControlePresencaPage from "@/pages/ControlePresencaPage";
 import PlanoAcaoPage from "@/pages/PlanoAcaoPage";
+import MeuOrcamentoPage from "@/pages/MeuOrcamentoPage";
 
 export default function App() {
   return (
@@ -69,6 +70,7 @@ export default function App() {
               <Route path="/absenteismo" element={<AbsenteismoPage />} />
               <Route path="/controle-presenca" element={<ControlePresencaPage />} />
               <Route path="/plano-acao" element={<PlanoAcaoPage />} />
+              <Route path="/meu-orcamento" element={<MeuOrcamentoPage />} />
             </Route>
 
             {/* Redirects — o catch-all vem por último. */}

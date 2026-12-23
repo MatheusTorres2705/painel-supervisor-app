@@ -1,0 +1,125 @@
+// src/orcamento/tipos.ts
+// Tipos do orçamento, copiados do painel-diretoria (lib/orcamento/premissas.ts,
+// lib/orcamento/modelo.ts e services/orcamentoService.ts). Só o que a página
+// "Meu orçamento" usa.
+
+/** Um valor por mês, de janeiro (0) a dezembro (11). */
+export type Vetor12 = number[];
+
+export type GrupoPacote = "LABOR" | "OVERHEAD" | "DA" | "SGA" | "FORA";
+
+export const GRUPOS: { grupo: GrupoPacote; rotulo: string }[] = [
+  { grupo: "LABOR", rotulo: "Labor" },
+  { grupo: "OVERHEAD", rotulo: "Overhead" },
+  { grupo: "DA", rotulo: "D&A" },
+  { grupo: "SGA", rotulo: "SG&A" },
+];
+
+/** F = fixo no mês · V = proporcional ao HH · R = proporcional ao faturamento. */
+export type Comportamento = "F" | "V" | "R";
+
+/**
+ * F = TGFFIN por competência · C = TCBLAN (D&A) · E = baixas de estoque a custo
+ * médio · P = eventos da folha (TFPFOL), pela natureza de cada evento.
+ */
+export type FonteReal = "F" | "C" | "E" | "P";
+
+export type Pacote = {
+  codigo: string;
+  descricao: string;
+  grupo: GrupoPacote;
+  comport: Comportamento;
+  fonteReal: FonteReal;
+  /** Prefixos de CTACTB, só para FONTEREAL = 'C'. */
+  contasCtb: string[];
+  ordem: number;
+};
+
+export type TipoVersao = "B" | "M" | "F";
+export type StatusVersao = "R" | "C" | "A" | "X";
+
+export const ROTULO_TIPO: Record<TipoVersao, string> = { B: "Base", M: "Meta", F: "Forecast" };
+/** Os mesmos rótulos da diretoria: R e C aparecem como "Em construção". */
+export const ROTULO_STATUS: Record<StatusVersao, string> = {
+  R: "Em construção", C: "Em construção", A: "Aprovada", X: "Encerrada",
+};
+
+export type Versao = {
+  codversao: number;
+  ano: number;
+  descricao: string;
+  tipo: TipoVersao;
+  status: StatusVersao;
+};
+
+export type Natureza = { codnat: number; descricao: string; codpacote: string };
+
+/**
+ * Tipo da planta (TPRPLP.AD_TIPOCENTRO): G galpão, F fábrica interna,
+ * C compartilhada, S SG&A (fora da tarifa). Vazio = sem tipo.
+ */
+export type TipoPlanta = "G" | "F" | "C" | "S" | "";
+
+export type Planta = { codplp: number; nome: string; tipo: TipoPlanta };
+
+/** Um centro de resultado do responsável, com a planta dele. */
+export type CentroDoGestor = {
+  codcencus: number;
+  descricao: string;
+  ativo: boolean;
+  /** Planta da área do centro (AD_AREA.CODPLP) ou, na falta, TSICUS.AD_CODPLP. */
+  planta: Planta | null;
+};
+
+export type EnvelopeRow = { codpacote: string; valores: Vetor12 };
+export type ValorRow = { codcencus: number; codnat: number; valores: Vetor12 };
+export type MetasVersao = { envelopes: EnvelopeRow[]; valores: ValorRow[] };
+
+export type RealizadoRow = {
+  mes: number;
+  codcencus: number;
+  codnat: number;
+  /** "" = natureza sem pacote. */
+  codpacote: string;
+  descrnat: string;
+  /** De onde a linha veio. Um pacote só conta a fonte dele (ver `contaNoPacote`). */
+  origem: FonteReal;
+  /** Só no financeiro: o título tinha rateio (TGFRAT). */
+  rateado?: boolean;
+  /** Parte de um encargo da folha repartida entre as áreas, e pela proporção de quê. */
+  repartido?: "desconto" | "folha" | "titulos";
+  valor: number;
+};
+
+export type PedidoAberto = {
+  nunota: number;
+  numnota: number;
+  /** "DD/MM/YYYY" */
+  dtneg: string;
+  parceiro: string;
+  codcencus: number;
+  codnat: number;
+  descrnat: string;
+  codpacote: string;
+  valor: number;
+};
+
+export type StatusAcao = "P" | "E" | "C" | "X";
+export const STATUS_ACAO: Record<StatusAcao, string> = { P: "Planejada", E: "Em execução", C: "Concluída", X: "Cancelada" };
+
+export type Acao = {
+  nuacao: number;
+  titulo: string;
+  mesIni: number;
+  mesFim: number;
+  horas: number;
+  saving: number;
+  custoExtra: number;
+  savingDmc: number;
+  status: StatusAcao;
+  /** "DD/MM/YYYY" ou "". */
+  dtPrazo: string;
+};
+
+/** Horas apontadas (sem retrabalho) por planta e mês. */
+export type HorasPlanta = { codplp: number; mes: number; horas: number };

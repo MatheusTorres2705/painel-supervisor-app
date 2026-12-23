@@ -19,6 +19,7 @@ import {
   UserCheck,
   UserX,
   Users,
+  Wallet,
   type LucideIcon,
 } from "lucide-react";
 
@@ -50,6 +51,7 @@ export const navItems: NavItem[] = [
   { path: "/solicitacoes-servico", label: "Solicitação de Serviço", icon: ClipboardPen, hint: "Pedir serviço para a diretoria aprovar e acompanhar o status" },
   { path: "/emprestimos", label: "Empréstimo de colaborador", icon: HandHelping, hint: "Emprestar gente entre setores — conta no OPE do destino" },
   { path: "/plano-acao", label: "Plano de Ação", icon: KanbanSquare, hint: "Quadro de ações" },
+  { path: "/meu-orcamento", label: "Meu orçamento", icon: Wallet, hint: "Orçamento, CAPEX e impactos dos centros de que você é o responsável" },
 ];
 
 /**
