@@ -19,10 +19,34 @@ export const GRUPOS: { grupo: GrupoPacote; rotulo: string }[] = [
 export type Comportamento = "F" | "V" | "R";
 
 /**
- * F = TGFFIN por competência · C = TCBLAN (D&A) · E = baixas de estoque a custo
- * médio · P = eventos da folha (TFPFOL), pela natureza de cada evento.
+ * F = TGFFIN por competência · C = TCBLAN (D&A e, desde a troca, o Overhead) ·
+ * E = baixas de estoque a custo médio · P = eventos da folha (TFPFOL), pela
+ * natureza de cada evento.
  */
 export type FonteReal = "F" | "C" | "E" | "P";
+
+/**
+ * Consumo de estoque que entra num pacote CONTÁBIL no lugar de uma conta.
+ * CÓPIA de painel-diretoria (lib/orcamento/premissas.ts).
+ *
+ * EPI (decisão de 26/12/2026): a conta 5.3.1.05.010 é o consumo do estoque
+ * contabilizado sem centro. A entrega ao funcionário (TOP 1706) é o mesmo
+ * consumo, com quem recebeu: o centro é o do departamento ATUAL do funcionário
+ * (TFPFUN.CODDEP → TFPDEP.CODCENCUS), a regra da folha. O cadastro do pacote
+ * NÃO leva a 5.3.1.05.010, senão o consumo entraria duas vezes.
+ */
+export const CONSUMO_DO_PACOTE: Readonly<Record<string, { tops: readonly number[]; descricao: string }>> = {
+  EPI: { tops: [1706], descricao: "entrega de EPI ao funcionário (TOP 1706)" },
+};
+
+/**
+ * Centro que recebe o lançamento contábil SEM centro de um pacote (decisão de
+ * 26/12/2026): o material predial é lançado sem centro e quem cuida dele é
+ * Infraestrutura/Manutenção. CÓPIA de painel-diretoria.
+ */
+export const CENTRO_DO_SEM_CENTRO: Readonly<Record<string, number>> = {
+  PREDIAL: 2020107,
+};
 
 export type Pacote = {
   codigo: string;
@@ -88,6 +112,8 @@ export type RealizadoRow = {
   rateado?: boolean;
   /** Parte de um encargo da folha repartida entre as áreas, e pela proporção de quê. */
   repartido?: "desconto" | "folha" | "titulos";
+  /** Só no contábil: o lançamento não tinha centro e está no centro que cuida do pacote (`CENTRO_DO_SEM_CENTRO`). */
+  semCentro?: boolean;
   valor: number;
 };
 

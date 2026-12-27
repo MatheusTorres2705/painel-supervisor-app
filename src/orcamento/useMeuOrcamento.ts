@@ -16,6 +16,7 @@ import {
 import { capexDoGestor, marcosDe, pedidosDosProjetos, temReal, titulosDosProjetos, type Capex, type Marco, type TituloProjeto } from "./capexLeituras";
 import { consolidador, mesesFechados, type Consolidador } from "./regras";
 import { erroDe } from "./consulta";
+import { MESES_LONGO } from "@/lib/datetime";
 import type { Acao, CentroDoGestor, HorasPlanta, MetasVersao, Natureza, Pacote, PedidoAberto, Versao } from "./tipos";
 
 /** `null` = carregando; senão os dados ou o erro. */
@@ -33,7 +34,10 @@ export type Cadastro = {
 
 export type DadosVersao = {
   versao: Versao;
+  /** Meses fechados no calendário E no contábil (ver `fechadosDoContabil`). */
   fechados: number;
+  /** Frase para a página quando o contábil segurou algum mês ou não pôde ser lido; `null` se nada a dizer. */
+  aguardaContabil: string | null;
   metas: MetasVersao;
   /** "naoSeAplica" quando nenhum mês fechou: não há realizado a ler. */
   real: Carga<Realizado> | "naoSeAplica";
@@ -79,7 +83,7 @@ export function useVersao(cad: Cadastro | undefined, versao: Versao | null, codu
     if (!cad || !versao || codusu == null) return;
     let vivo = true;
     setCarga(null);
-    const fechados = mesesFechados(versao.ano);
+    const calendario = mesesFechados(versao.ano);
     const anoAtual = new Date().getFullYear();
     const crs = cad.centros.map(c => c.codcencus);
     const comAntigos = [...crs, ...crs.flatMap(cr => cad.cons.antigos(cr))];
@@ -88,14 +92,16 @@ export function useVersao(cad: Cadastro | undefined, versao: Versao | null, codu
       try {
         const [metas, real, horas, acoes, pedidos] = await Promise.all([
           metasDaVersao(versao.codversao),
-          fechados > 0 ? tentar(realizadoDoAno(versao.ano, cad.pacotes, cad.naturezas)) : Promise.resolve("naoSeAplica" as const),
-          fechados > 0 ? tentar(horasPorPlanta(versao.ano, fechados)) : Promise.resolve("naoSeAplica" as const),
+          calendario > 0 ? tentar(realizadoDoAno(versao.ano, cad.pacotes, cad.naturezas)) : Promise.resolve("naoSeAplica" as const),
+          calendario > 0 ? tentar(horasPorPlanta(versao.ano, calendario)) : Promise.resolve("naoSeAplica" as const),
           acoesDoResponsavel(versao.ano, codusu),
           versao.ano === anoAtual
             ? tentar(pedidosEmAberto(comAntigos).then(ps => ps.filter(p => contaNoComprometido(p, cad.pacotes))))
             : Promise.resolve("naoSeAplica" as const),
         ]);
-        if (vivo) setCarga({ dados: { versao, fechados, metas, real, horas, acoes, pedidos } });
+        const lido = real !== "naoSeAplica" && real?.dados ? real.dados : null;
+        const { fechados, aguarda } = fechadosDoContabil(versao.ano, calendario, cad.pacotes, lido);
+        if (vivo) setCarga({ dados: { versao, fechados, aguardaContabil: aguarda, metas, real, horas, acoes, pedidos } });
       } catch (e) {
         if (vivo) setCarga({ erro: erroDe(e) });
       }
@@ -103,6 +109,42 @@ export function useVersao(cad: Cadastro | undefined, versao: Versao | null, codu
     return () => { vivo = false; };
   }, [cad, versao, codusu, tick]);
   return { carga, recarregar: () => setTick(t => t + 1) };
+}
+
+/**
+ * Os meses do calendário limitados ao fechamento contábil, quando algum
+ * pacote lê o contábil (D&A e, desde a troca, o Overhead): num mês com o
+ * contábil em aberto o TCBLAN ainda está incompleto, e somado à folha e ao
+ * financeiro daria um desvio melhor do que foi. A página inteira (DRE,
+ * impactos, detalhe) vai só até o último mês fechado nas duas pontas. Mesma
+ * regra das telas de planta da diretoria (useFechadosReal).
+ */
+function fechadosDoContabil(
+  ano: number, calendario: number, pacotes: Pacote[], real: Realizado | null,
+): { fechados: number; aguarda: string | null } {
+  // Sem realizado lido, a página já diz por quê; não há o que limitar.
+  if (!real || calendario < 1 || !pacotes.some(p => p.fonteReal === "C" && p.grupo !== "FORA")) return { fechados: calendario, aguarda: null };
+  const contabilAte = real.contabilAte;
+  const grupos = [
+    pacotes.some(p => p.fonteReal === "C" && p.grupo === "OVERHEAD") && "o Overhead",
+    pacotes.some(p => p.fonteReal === "C" && p.grupo === "DA") && "o D&A",
+  ].filter(Boolean).join(" e ") || "os pacotes contábeis";
+  const plural = grupos.includes(" e ");
+  if (contabilAte == null) {
+    return {
+      fechados: calendario,
+      aguarda: `Não foi possível ler até que mês o contábil fechou: o último mês pode estar com ${grupos} incompleto${plural ? "s" : ""}.`,
+    };
+  }
+  const fechados = Math.min(calendario, contabilAte);
+  if (fechados >= calendario) return { fechados, aguarda: null };
+  const abertos = Array.from({ length: calendario - fechados }, (_, i) => MESES_LONGO[fechados + 1 + i].toLowerCase());
+  const meses = abertos.length > 1 ? `${abertos.slice(0, -1).join(", ")} e ${abertos[abertos.length - 1]}` : abertos[0];
+  return {
+    fechados,
+    aguarda: `${meses[0].toUpperCase()}${meses.slice(1)} de ${ano} ${abertos.length > 1 ? "ficam" : "fica"} de fora: o contábil ainda não fechou`
+      + ` (o lote 100 da apropriação do custo), e ${grupos} ${abertos.length > 1 ? "desses meses" : "do mês"} ${plural ? "estão incompletos" : "está incompleto"}.`,
+  };
 }
 
 /** O CAPEX do gestor, de qualquer ano. O real é lido desde o ano anterior ao projeto mais antigo. */

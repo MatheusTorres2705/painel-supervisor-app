@@ -7,6 +7,7 @@ import type {
   Acao, CentroDoGestor, Comportamento, FonteReal, GrupoPacote, HorasPlanta, MetasVersao, Natureza, Pacote,
   PedidoAberto, Planta, StatusAcao, StatusVersao, TipoPlanta, TipoVersao, Versao, Vetor12,
 } from "./tipos";
+import { CONSUMO_DO_PACOTE } from "./tipos";
 
 const MESES = Array.from({ length: 12 }, (_, i) => `V${String(i + 1).padStart(2, "0")}`);
 const vetor = (o: Record<string, unknown>): Vetor12 => MESES.map(c => n(getAny(o, c)));
@@ -146,12 +147,15 @@ export async function pedidosEmAberto(centros: number[]): Promise<PedidoAberto[]
 }
 
 /**
- * O pedido entra no orçamento da área: pacote que lê o financeiro (F ou P),
- * fora do grupo FORA. Material para o estoque só vira gasto quando consumido.
+ * O pedido entra no orçamento da área: pacote que lê o financeiro (F ou P) ou
+ * o contábil (C: o serviço pedido vira lançamento quando chega a nota), fora
+ * do grupo FORA. Material para o estoque (fonte E, e o EPI, lido pela entrega:
+ * CONSUMO_DO_PACOTE) só vira gasto quando consumido. Cópia da diretoria.
  */
 export function contaNoComprometido(p: PedidoAberto, pacotes: Pacote[]): boolean {
   const pc = pacotes.find(x => x.codigo === p.codpacote);
-  return !!pc && pc.grupo !== "FORA" && (pc.fonteReal === "F" || pc.fonteReal === "P") && p.valor > 0.005;
+  const lePedido = pc && (pc.fonteReal === "F" || pc.fonteReal === "P" || (pc.fonteReal === "C" && !CONSUMO_DO_PACOTE[pc.codigo]));
+  return !!pc && !!lePedido && pc.grupo !== "FORA" && p.valor > 0.005;
 }
 
 /**

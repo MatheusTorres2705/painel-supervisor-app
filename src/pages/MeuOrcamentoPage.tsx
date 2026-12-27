@@ -138,6 +138,9 @@ export default function MeuOrcamentoPage() {
                     O realizado é comparado só com meses encerrados: ele começa a aparecer quando janeiro de {versao.ano} fechar.
                   </Alert>
                 )}
+                {dv?.aguardaContabil && (
+                  <Alert variant="info" title="Fechamento contábil">{dv.aguardaContabil}</Alert>
+                )}
                 {real?.erro && (
                   <Alert variant="destructive" title="O realizado não pôde ser lido">
                     {real.erro}. O orçado aparece; realizado, desvio e impactos ficam em branco.
@@ -165,7 +168,7 @@ export default function MeuOrcamentoPage() {
                     detail={r && !r.fechados ? "Nenhum mês fechado" : "Base do desvio: só meses encerrados"} />
                   <StatCard icon={CircleDollarSign} label={ate ? `Realizado até ${ate}` : "Realizado"} loading={carregandoVersao}
                     value={r?.ytd.real != null ? brlAuto(r.ytd.real) : DASH}
-                    detail={r && !r.fechados ? "Nenhum mês fechado" : "Financeiro, contábil (D&A), estoque e folha, por competência"} />
+                    detail={r && !r.fechados ? "Nenhum mês fechado" : "Financeiro, contábil, estoque e folha, pela fonte de cada pacote"} />
                   <StatCard icon={TrendingUp} label="Desvio" loading={carregandoVersao} tone={r?.semMeta ? undefined : desvioTom}
                     value={r && !r.semMeta && r.ytd.desvio != null ? brlAutoSinal(r.ytd.desvio) : DASH}
                     detail={r?.semMeta ? "Sem meta, não há desvio"

@@ -9,7 +9,7 @@
 import type {
   CentroDoGestor, GrupoPacote, HorasPlanta, MetasVersao, Natureza, Pacote, Planta, RealizadoRow, Versao, Vetor12,
 } from "./tipos";
-import { GRUPOS } from "./tipos";
+import { CONSUMO_DO_PACOTE, GRUPOS } from "./tipos";
 
 export const zeros = (): Vetor12 => Array.from({ length: 12 }, () => 0);
 const somar = (a: Vetor12, b: Vetor12) => a.map((v, i) => (v ?? 0) + (b[i] ?? 0));
@@ -61,13 +61,16 @@ export function consolidador(mapa: Map<number, number> | null): Consolidador {
 /**
  * O pacote em que uma linha do realizado conta. Um pacote só conta a fonte
  * dele; o da folha (P) conta o evento e, nas naturezas que nenhum evento
- * aponta (INSS patronal, FGTS, plano), o título.
+ * aponta (INSS patronal, FGTS, plano), o título. O contábil que lê um consumo
+ * no lugar de uma conta (`CONSUMO_DO_PACOTE`, a entrega de EPI) conta também
+ * essa baixa.
  */
 export function contaNoPacote(r: RealizadoRow, pacotes: Pacote[]): Pacote | undefined {
   if (!r.codpacote) return undefined;
   const p = pacotes.find(x => x.codigo === r.codpacote);
   if (!p || p.grupo === "FORA") return undefined;
-  return p.fonteReal === r.origem || (p.fonteReal === "P" && r.origem === "F") ? p : undefined;
+  return p.fonteReal === r.origem || (p.fonteReal === "P" && r.origem === "F")
+    || (p.fonteReal === "C" && r.origem === "E" && !!CONSUMO_DO_PACOTE[p.codigo]) ? p : undefined;
 }
 
 const pacotesOrcados = (pacotes: Pacote[]) => pacotes.filter(p => p.grupo !== "FORA");
@@ -89,6 +92,8 @@ export type Composicao = {
   baseRepartida: "desconto" | "folha" | "titulos" | null;
   eventos: number;
   contabil: number;
+  /** Parte do contábil lançada sem centro e posta nestas áreas (`RealizadoRow.semCentro`). */
+  contabilSemCentro: number;
   estoque: number;
   total: number;
 };
@@ -97,7 +102,7 @@ export function composicaoDoRealizado({ rows, pacotes, cons, codpacote, crs, cod
   rows: RealizadoRow[]; pacotes: Pacote[]; cons: Consolidador;
   codpacote: string; crs: ReadonlySet<number>; codnat: number; mesIni: number; mesFim: number;
 }): Composicao {
-  const c: Composicao = { titulos: 0, repartido: 0, repartidoTotal: 0, baseRepartida: null, eventos: 0, contabil: 0, estoque: 0, total: 0 };
+  const c: Composicao = { titulos: 0, repartido: 0, repartidoTotal: 0, baseRepartida: null, eventos: 0, contabil: 0, contabilSemCentro: 0, estoque: 0, total: 0 };
   for (const r of rows) {
     if (r.codnat !== codnat || r.mes < mesIni || r.mes > mesFim) continue;
     if (contaNoPacote(r, pacotes)?.codigo !== codpacote) continue;
@@ -105,7 +110,7 @@ export function composicaoDoRealizado({ rows, pacotes, cons, codpacote, crs, cod
     if (!crs.has(cons.de(r.codcencus))) continue;
     if (r.origem === "F") { if (r.repartido) c.repartido += r.valor; else c.titulos += r.valor; }
     else if (r.origem === "P") c.eventos += r.valor;
-    else if (r.origem === "C") c.contabil += r.valor;
+    else if (r.origem === "C") { c.contabil += r.valor; if (r.semCentro) c.contabilSemCentro += r.valor; }
     else if (r.origem === "E") c.estoque += r.valor;
     c.total += r.valor;
   }

@@ -13,7 +13,7 @@
 // mostraria o salário de cada pessoa (decisão do usuário em 23/12/2026).
 import { CODEMP, getAny, n, primeiroDia, s, selecionar } from "./consulta";
 import {
-  BAIXA_TIPOPER_ORCAMENTO, LOTE_APROPRIACAO_CUSTO, SQL_VALOR_EVENTO, prefixoSeguro, sqlFolhaEntre, sqlLinhasDespesaEntre,
+  BAIXA_TIPOPER_ORCAMENTO, LOTE_APROPRIACAO_CUSTO, SQL_VALOR_EVENTO, prefixoSeguro, sqlEntregas, sqlFolhaEntre, sqlLinhasDespesaEntre,
 } from "./realizado";
 
 /** Meses de um ano, de mesIni a mesFim (1–12). */
@@ -163,7 +163,7 @@ export async function eventosDaArea(p: Periodo, centros: number[], codnat: numbe
   });
 }
 
-// ── Contábil (D&A) ───────────────────────────────────────────────────────────
+// ── Contábil (D&A e Overhead) ────────────────────────────────────────────────
 
 export type LancamentoContabil = {
   data: string; lote: number; numlanc: number; conta: string; descrConta: string; historico: string; codcencus: number; valor: number;
@@ -236,6 +236,46 @@ export async function baixasDeEstoque(p: Periodo, centros: number[]): Promise<Li
   return {
     itens: rows.map(r => ({
       nunota: n(getAny(r, "NUNOTA")), numnota: n(getAny(r, "NUMNOTA")), data: s(getAny(r, "DATA")), top: s(getAny(r, "TOPER")),
+      codprod: n(getAny(r, "CODPROD")), produto: s(getAny(r, "PRODUTO")), qtd: n(getAny(r, "QTD")), unidade: s(getAny(r, "UNIDADE")),
+      valor: n(getAny(r, "VALOR")),
+    })),
+    ...totais(rows),
+  };
+}
+
+// ── Entrega ao funcionário (EPI) ─────────────────────────────────────────────
+
+export type EntregaConsumo = {
+  nunota: number; data: string; codfunc: number; funcionario: string; departamento: string;
+  codprod: number; produto: string; qtd: number; unidade: string; valor: number;
+};
+
+/**
+ * As entregas que formam o consumo de um pacote contábil nos centros
+ * (`CONSUMO_DO_PACOTE`, a entrega de EPI): por nota, funcionário e produto, no
+ * centro do departamento atual de quem recebeu, ao custo médio com ICMS do dia
+ * — a regra do realizado. As 300 maiores. Cópia de `entregasDoConsumo` da diretoria.
+ */
+export async function entregasDoConsumo(p: Periodo, centros: number[], tops: readonly number[]): Promise<Lista<EntregaConsumo>> {
+  const custo = "SNK_GET_CUSTO('MEDIOCOMICMS', 1, BX.CODPROD, BX.CODLOCALORIG, ' ', BX.DTNEG) * BX.QTD";
+  const rows = await selecionar(
+    ["BX.NUNOTA AS NUNOTA", "TO_CHAR(BX.DTMOV, 'DD/MM/YYYY') AS DATA", "BX.CODFUNC AS CODFUNC", "BX.NOMEFUNC AS FUNCIONARIO",
+     "BX.DESCRDEP AS DEPARTAMENTO", "BX.CODPROD AS CODPROD", "PRO.DESCRPROD AS PRODUTO", "BX.QTD AS QTD", "PRO.CODVOL AS UNIDADE",
+     `${custo} AS VALOR`, "COUNT(*) OVER () AS TOTQTD", `SUM(${custo}) OVER () AS TOTVAL`],
+    `FROM (
+       SELECT CAB.NUNOTA, CAB.DTMOV, CAB.DTNEG, CAB.CODFUNC, FUN.NOMEFUNC, DEP.DESCRDEP, ITE.CODPROD, ITE.CODLOCALORIG, SUM(ITE.QTDNEG) AS QTD
+       ${sqlEntregas(tops, inicio(p), fimExclusivo(p))}
+         AND ${emCentros("NVL(DEP.CODCENCUS, 0)", centros)}
+       GROUP BY CAB.NUNOTA, CAB.DTMOV, CAB.DTNEG, CAB.CODFUNC, FUN.NOMEFUNC, DEP.DESCRDEP, ITE.CODPROD, ITE.CODLOCALORIG
+     ) BX
+     JOIN TGFPRO PRO ON PRO.CODPROD = BX.CODPROD
+     ORDER BY 10 DESC`,
+    { pageSize: 300, maxPages: 1 },
+  );
+  return {
+    itens: rows.map(r => ({
+      nunota: n(getAny(r, "NUNOTA")), data: s(getAny(r, "DATA")), codfunc: n(getAny(r, "CODFUNC")),
+      funcionario: s(getAny(r, "FUNCIONARIO")), departamento: s(getAny(r, "DEPARTAMENTO")),
       codprod: n(getAny(r, "CODPROD")), produto: s(getAny(r, "PRODUTO")), qtd: n(getAny(r, "QTD")), unidade: s(getAny(r, "UNIDADE")),
       valor: n(getAny(r, "VALOR")),
     })),

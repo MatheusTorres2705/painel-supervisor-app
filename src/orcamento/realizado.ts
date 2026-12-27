@@ -7,11 +7,13 @@
 // Despesa (RECDESP = −1, sem provisão) no mês de COMPETÊNCIA = TGFFIN.DTNEG.
 // CR e natureza vêm do rateio (TGFRAT) quando existe — ORIGEM 'F' pelo NUFIN,
 // ou 'E' pelo NUNOTA para título nascido de nota —, senão do próprio título.
-// D&A não passa pelo financeiro: pacotes com FONTEREAL = 'C' leem o TCBLAN.
+// D&A (e, desde a troca, o Overhead) não passa pelo financeiro: pacotes com
+// FONTEREAL = 'C' leem o TCBLAN; o EPI lê a entrega ao funcionário no lugar da
+// conta de consumo (CONSUMO_DO_PACOTE).
 // Material indireto (FONTEREAL = 'E') vem das baixas de estoque, a custo
 // médio. A folha (FONTEREAL = 'P') vem dos eventos, pela natureza do evento.
 import { CODEMP, getAny, n, primeiroDia, s, selecionar } from "./consulta";
-import type { Natureza, Pacote, RealizadoRow } from "./tipos";
+import { CENTRO_DO_SEM_CENTRO, CONSUMO_DO_PACOTE, type Natureza, type Pacote, type RealizadoRow } from "./tipos";
 
 /** TOPs de baixa de estoque que o orçamento lê (as mesmas do TLC na diretoria). */
 export const BAIXA_TIPOPER_ORCAMENTO = "552, 523";
@@ -71,7 +73,7 @@ async function realizadoFinanceiro(ano: number): Promise<RealizadoRow[]> {
   }));
 }
 
-// ── Contábil (D&A) ───────────────────────────────────────────────────────────
+// ── Contábil (D&A e Overhead) ────────────────────────────────────────────────
 
 /**
  * Valor = débito − crédito, SEM o lote de apropriação do custo. Pacote
@@ -103,12 +105,90 @@ async function realizadoContabil(
     const nat = natDo(p);
     const codnat = nat?.codnat ?? NATUREZA_DO_CONTABIL;
     const descrnat = nat?.descricao ?? p.descricao;
-    return rows.map(r => ({
-      mes: n(getAny(r, "MES")), codcencus: n(getAny(r, "CODCENCUS")), codnat,
-      codpacote: p.codigo, descrnat, origem: "C" as const, valor: n(getAny(r, "VALOR")),
-    }));
+    // Sem centro: o do pacote, se ele tem um (CENTRO_DO_SEM_CENTRO); senão fica em 0.
+    const destino = CENTRO_DO_SEM_CENTRO[p.codigo] ?? 0;
+    return rows.map((r): RealizadoRow => {
+      const cr = n(getAny(r, "CODCENCUS"));
+      return {
+        mes: n(getAny(r, "MES")), codcencus: cr || destino, codnat,
+        codpacote: p.codigo, descrnat, origem: "C" as const, valor: n(getAny(r, "VALOR")),
+        ...(!cr && destino ? { semCentro: true } : {}),
+      };
+    });
   }));
   return { rows: partes.flat(), semVinculo, semLeitura: fora.map(p => p.codigo) };
+}
+
+/**
+ * Até que mês de `ano` o contábil está fechado (0 a 12): o mês da última
+ * apropriação do custo (lote 100), que a contabilidade faz no fechamento. Um
+ * lote 100 num mês fecha os anteriores; em ano seguinte, o ano inteiro.
+ * Antes disso o TCBLAN do mês está incompleto (em 26/12/2026, dezembro tinha
+ * R$ 80 mil contra R$ 1,96 mi em novembro). CÓPIA de painel-diretoria.
+ */
+export async function contabilFechadoAte(ano: number): Promise<number> {
+  const rows = await selecionar(
+    ["TO_CHAR(MAX(L.DTMOV), 'YYYY-MM') AS ULTIMO"],
+    `FROM TCBLAN L
+     WHERE L.CODEMP = ${CODEMP}
+       AND L.NUMLOTE = ${LOTE_APROPRIACAO_CUSTO}
+       AND L.DTMOV >= TO_DATE('01/01/${Number(ano)}', 'DD/MM/YYYY')`,
+    { pageSize: 1, maxPages: 1 },
+  );
+  const ultimo = rows[0] ? s(getAny(rows[0], "ULTIMO")) : "";
+  if (!/^\d{4}-\d{2}$/.test(ultimo)) return 0;
+  const [a, m] = ultimo.split("-").map(Number);
+  return a > ano ? 12 : m;
+}
+
+/**
+ * As entregas de estoque a funcionários (TOPs dadas) em [ini, fim), com o
+ * centro do departamento atual de quem recebeu. O funcionário é da empresa
+ * CODEMPFUNC; sem ela (72% das notas), da empresa da nota. Devolve o
+ * FROM/WHERE, com `CAB`, `ITE`, `FUN` e `DEP`. CÓPIA de painel-diretoria.
+ */
+export function sqlEntregas(tops: readonly number[], ini: { ano: number; mes: number }, fim: { ano: number; mes: number }): string {
+  return `FROM TGFCAB CAB
+       JOIN TGFITE ITE ON ITE.NUNOTA = CAB.NUNOTA
+       LEFT JOIN TFPFUN FUN ON FUN.CODEMP = NVL(CAB.CODEMPFUNC, CAB.CODEMP) AND FUN.CODFUNC = CAB.CODFUNC
+       LEFT JOIN TFPDEP DEP ON DEP.CODDEP = FUN.CODDEP
+       WHERE CAB.CODTIPOPER IN (${tops.map(Number).join(", ")})
+         AND ITE.ATUALESTOQUE <> 0
+         AND CAB.DTMOV >= ${primeiroDia(ini)}
+         AND CAB.DTMOV <  ${primeiroDia(fim)}`;
+}
+
+/**
+ * O consumo que um pacote contábil lê no lugar de uma conta (a entrega de
+ * EPI), no centro do departamento atual de quem recebeu, ao custo médio com
+ * ICMS do dia, na natureza do pacote. Funcionário sem departamento com
+ * centro: centro 0. CÓPIA de `realizadoConsumo` da diretoria.
+ */
+async function realizadoConsumo(ano: number, pacotes: Pacote[], naturezas: Natureza[]): Promise<RealizadoRow[]> {
+  const alvo = pacotes.filter(p => p.fonteReal === "C" && CONSUMO_DO_PACOTE[p.codigo]);
+  const partes = await Promise.all(alvo.map(async p => {
+    const tops = CONSUMO_DO_PACOTE[p.codigo].tops.map(Number).filter(Number.isFinite);
+    if (!tops.length) return [];
+    const rows = await selecionar(
+      ["EXTRACT(MONTH FROM BX.DTMOV) AS MES", "BX.CODCENCUS AS CODCENCUS",
+       "SUM(SNK_GET_CUSTO('MEDIOCOMICMS', 1, BX.CODPROD, BX.CODLOCALORIG, ' ', BX.DTNEG) * BX.QTD) AS VALOR"],
+      `FROM (
+         SELECT CAB.DTMOV, CAB.DTNEG, NVL(DEP.CODCENCUS, 0) AS CODCENCUS, ITE.CODPROD, ITE.CODLOCALORIG, SUM(ITE.QTDNEG) AS QTD
+         ${sqlEntregas(tops, { ano, mes: 1 }, { ano: ano + 1, mes: 1 })}
+         GROUP BY CAB.DTMOV, CAB.DTNEG, NVL(DEP.CODCENCUS, 0), ITE.CODPROD, ITE.CODLOCALORIG
+       ) BX
+       GROUP BY EXTRACT(MONTH FROM BX.DTMOV), BX.CODCENCUS`,
+      { pageSize: 5000, maxPages: 2 },
+    );
+    const nat = naturezas.find(x => x.codpacote === p.codigo);
+    const codnat = nat?.codnat ?? NATUREZA_DO_CONTABIL;
+    const descrnat = nat?.descricao ?? p.descricao;
+    return rows.map(r => ({
+      mes: n(getAny(r, "MES")), codcencus: n(getAny(r, "CODCENCUS")), codnat,
+      codpacote: p.codigo, descrnat, origem: "E" as const, valor: n(getAny(r, "VALOR")),
+    }));
+  }));
+  return partes.flat();
 }
 
 // ── Estoque (material indireto) ──────────────────────────────────────────────
@@ -281,6 +361,8 @@ export type Realizado = {
   semVinculo: string[];
   /** Código dos pacotes sem realizado nenhum: a tela mostra "—", não zero. */
   semLeitura: string[];
+  /** Até que mês o contábil fechou (`contabilFechadoAte`); `null` = não foi possível ler. */
+  contabilAte: number | null;
 };
 
 /**
@@ -289,17 +371,21 @@ export type Realizado = {
  * todas as áreas. A página filtra depois os centros do responsável.
  */
 export async function realizadoDoAno(ano: number, pacotes: Pacote[], naturezas: Natureza[]): Promise<Realizado> {
-  const [fin, ctb, est, fol] = await Promise.all([
+  const [fin, ctb, est, fol, cons, contabilAte] = await Promise.all([
     realizadoFinanceiro(ano),
     realizadoContabil(ano, pacotes, naturezas),
     realizadoEstoque(ano, pacotes, naturezas),
     realizadoFolha(ano, pacotes),
+    realizadoConsumo(ano, pacotes, naturezas),
+    // Sem pacote contábil, ninguém espera o fechamento.
+    pacotes.some(p => p.fonteReal === "C") ? contabilFechadoAte(ano).catch(() => null) : Promise.resolve(12),
   ]);
   const pacotesP = new Set(pacotes.filter(p => p.fonteReal === "P").map(p => p.codigo));
   const lidasPelaFolha = new Set(fol.naturezas);
   const finSemFolha = fin.filter(r => !(pacotesP.has(r.codpacote) && lidasPelaFolha.has(r.codnat)));
   return {
-    rows: repartirEncargos([...finSemFolha, ...ctb.rows, ...est.rows, ...fol.rows]),
+    rows: repartirEncargos([...finSemFolha, ...ctb.rows, ...est.rows, ...fol.rows, ...cons]),
+    contabilAte,
     semVinculo: [...ctb.semVinculo, ...est.semVinculo, ...fol.semVinculo],
     semLeitura: [...ctb.semLeitura, ...est.semLeitura, ...fol.semLeitura],
   };

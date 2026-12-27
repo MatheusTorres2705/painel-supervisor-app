@@ -6,8 +6,9 @@
 //   · títulos: cada título abre o rateio, a nota de origem e os itens;
 //   · encargo repartido: os títulos de origem e a fração que coube aos centros;
 //   · folha: os eventos, com quantas pessoas e o total de cada um;
-//   · contábil (D&A): os lançamentos do TCBLAN;
-//   · estoque: as baixas por nota e produto.
+//   · contábil (D&A, Overhead): os lançamentos do TCBLAN;
+//   · estoque: as baixas por nota e produto; no pacote contábil que lê a
+//     entrega de EPI, as entregas por funcionário.
 // A faixa de meses no alto é o filtro: tocar num mês mostra só os lançamentos
 // dele; sem mês, vale de janeiro ao último mês fechado.
 //
@@ -26,10 +27,10 @@ import { MESES_CURTO, MESES_LONGO } from "@/lib/datetime";
 import { toneText } from "@/lib/tone";
 import { cn } from "@/lib/utils";
 import {
-  baixasDeEstoque, documentoDoTitulo, eventosDaArea, lancamentosContabeis, titulosDaArea, type Periodo,
+  baixasDeEstoque, documentoDoTitulo, entregasDoConsumo, eventosDaArea, lancamentosContabeis, titulosDaArea, type Periodo,
 } from "@/orcamento/detalhe";
 import { composicaoDoRealizado, type Consolidador } from "@/orcamento/regras";
-import { GRUPOS, type Pacote, type RealizadoRow, type Vetor12 } from "@/orcamento/tipos";
+import { CENTRO_DO_SEM_CENTRO, CONSUMO_DO_PACOTE, GRUPOS, type Pacote, type RealizadoRow, type Vetor12 } from "@/orcamento/tipos";
 import { useLeitura } from "@/orcamento/useLeitura";
 import { brlSinal, TD, TDN, TH, THEAD_TR, THN, tomDoDesvio, zebra } from "./estilo";
 
@@ -315,8 +316,15 @@ function Eventos({ ctx, esperado }: { ctx: Ctx; esperado: number }) {
 
 // ── Contábil e estoque ───────────────────────────────────────────────────────
 
-function Contabil({ ctx, contas, esperado }: { ctx: Ctx; contas: string[]; esperado: number }) {
-  const lista = useLeitura(() => lancamentosContabeis(ctx.per, ctx.centros, contas), chaveDe(ctx, contas.join(",")));
+function Contabil({ ctx, contas, esperado, comSemCentro, semCentro }: {
+  ctx: Ctx; contas: string[]; esperado: number;
+  /** Um dos centros recebe os lançamentos sem centro do pacote (`CENTRO_DO_SEM_CENTRO`): lê também o centro 0. */
+  comSemCentro: boolean;
+  /** Quanto do realizado contábil veio sem centro. */
+  semCentro: number;
+}) {
+  const centros = comSemCentro ? [...ctx.centros, 0] : ctx.centros;
+  const lista = useLeitura(() => lancamentosContabeis(ctx.per, centros, contas), chaveDe(ctx, contas.join(","), comSemCentro ? "sc" : ""));
   const titulo = `Lançamentos contábeis de ${ctx.rotulo}`;
   return (
     <Secao titulo={titulo}>
@@ -352,6 +360,7 @@ function Contabil({ ctx, contas, esperado }: { ctx: Ctx; contas: string[]; esper
           {lista.dados && <Confere soma={lista.dados.valor} esperado={esperado} oQue="o realizado contábil" />}
           <p className="mt-1 text-2xs text-muted-foreground">
             Débito menos crédito nas contas do pacote (TCBLAN), sem o lote 100 da apropriação do custo, como no realizado.
+            {Math.abs(semCentro) >= 0.5 && <> Inclui {brl(semCentro)} lançados sem centro de resultado, que ficam com o seu centro (decisão de 26/12/2026): na lista, centro 0.</>}
           </p>
         </>
       )}
@@ -403,6 +412,50 @@ function Estoque({ ctx, esperado }: { ctx: Ctx; esperado: number }) {
   );
 }
 
+function Entregas({ ctx, tops, descricao, esperado }: { ctx: Ctx; tops: readonly number[]; descricao: string; esperado: number }) {
+  const lista = useLeitura(() => entregasDoConsumo(ctx.per, ctx.centros, tops), chaveDe(ctx, "entregas", tops.join(",")));
+  const titulo = `Entregas de ${ctx.rotulo}`;
+  return (
+    <Secao titulo={titulo}>
+      {lista.erro ? <Falha titulo="Não foi possível ler as entregas" detalhe={lista.erro} onTentar={lista.tentar} /> : (
+        <>
+          {lista.dados && <Corte mostrados={lista.dados.itens.length} total={lista.dados.qtd} nome="itens entregues" />}
+          <div className={CAIXA}>
+            <table className={cn(TABELA, "min-w-[36rem]")}>
+              <caption className="sr-only">{titulo}</caption>
+              <thead>
+                <tr className={THEAD_TR}><th className={TH}>Data</th><th className={TH}>Funcionário</th><th className={cn(TH, "hidden md:table-cell")}>Produto</th><th className={cn(THN, "hidden sm:table-cell")}>Qtd.</th><th className={THN}>Custo</th></tr>
+              </thead>
+              <tbody>
+                {!lista.dados ? (
+                  <tr><td colSpan={5}><Carregando /></td></tr>
+                ) : lista.dados.itens.length === 0 ? (
+                  <tr><td colSpan={5} className="px-3 py-4 text-center text-muted-foreground">Nenhuma entrega a funcionário dos seus centros em {ctx.rotulo}.</td></tr>
+                ) : lista.dados.itens.map((e, i) => (
+                  <tr key={`${e.nunota}-${e.codprod}-${i}`} className={cn("border-t border-border/60", zebra(i))}>
+                    <td className={cn(TD, "tabular whitespace-nowrap")}>{e.data} <span className="text-muted-foreground">· {e.nunota}</span></td>
+                    <td className={TD}>{e.funcionario || `Funcionário ${e.codfunc}`}{e.departamento && <span className="text-muted-foreground"> · {e.departamento}</span>}</td>
+                    <td className={cn(TD, "hidden md:table-cell")}>{e.produto} <span className="tabular text-muted-foreground">· {e.codprod}</span></td>
+                    <td className={cn(TDN, "hidden sm:table-cell")}>{qtdComUnidade(e.qtd, e.unidade)}</td>
+                    <td className={TDN}>{brl(e.valor)}</td>
+                  </tr>
+                ))}
+              </tbody>
+              {lista.dados && lista.dados.itens.length > 0 && (
+                <tfoot><tr className={TFOOT}><td className={TD} colSpan={4}>Total ({int(lista.dados.qtd)} itens)</td><td className={TDN}>{brl(lista.dados.valor)}</td></tr></tfoot>
+              )}
+            </table>
+          </div>
+          {lista.dados && <Confere soma={lista.dados.valor} esperado={esperado} oQue="o realizado das entregas" />}
+          <p className="mt-1 text-2xs text-muted-foreground">
+            {descricao[0].toUpperCase()}{descricao.slice(1)}, no centro do departamento atual de quem recebeu, ao custo médio com ICMS do dia de cada nota, como no realizado.
+          </p>
+        </>
+      )}
+    </Secao>
+  );
+}
+
 // ── O detalhe ────────────────────────────────────────────────────────────────
 
 const BASE_REPARTIDA = {
@@ -447,13 +500,14 @@ export function DetalheNatureza({ alvo, ano, fechados, rows, pacotes, cons, nome
     [rows, pacotes, cons, alvo.codpacote, alvo.crs, alvo.codnat, per.mesIni, per.mesFim],
   );
   const tem = (v: number) => Math.abs(v) >= 0.5;
+  const consumo = CONSUMO_DO_PACOTE[alvo.codpacote];
   const fracao = comp.repartidoTotal ? comp.repartido / comp.repartidoTotal : null;
   const parcelas = [
     tem(comp.titulos) && { rotulo: "Títulos lançados nos centros", valor: comp.titulos },
     tem(comp.repartido) && { rotulo: `Parte repartida do encargo (${pct(fracao, { fraction: true })} de ${brl(comp.repartidoTotal)})`, valor: comp.repartido },
     tem(comp.eventos) && { rotulo: "Eventos da folha", valor: comp.eventos },
     tem(comp.contabil) && { rotulo: "Lançamentos contábeis", valor: comp.contabil },
-    tem(comp.estoque) && { rotulo: "Baixas de estoque", valor: comp.estoque },
+    tem(comp.estoque) && { rotulo: consumo ? "Entregas a funcionários" : "Baixas de estoque", valor: comp.estoque },
   ].filter(Boolean) as { rotulo: string; valor: number }[];
 
   // Orçado × realizado do período e de cada mês.
@@ -556,8 +610,13 @@ export function DetalheNatureza({ alvo, ano, fechados, rows, pacotes, cons, nome
                   } />
               )}
               {tem(comp.eventos) && <Eventos ctx={ctx} esperado={comp.eventos} />}
-              {tem(comp.contabil) && <Contabil ctx={ctx} contas={pacote?.contasCtb ?? []} esperado={comp.contabil} />}
-              {tem(comp.estoque) && <Estoque ctx={ctx} esperado={comp.estoque} />}
+              {tem(comp.contabil) && (
+                <Contabil ctx={ctx} contas={pacote?.contasCtb ?? []} esperado={comp.contabil}
+                  comSemCentro={alvo.crs.includes(CENTRO_DO_SEM_CENTRO[alvo.codpacote])} semCentro={comp.contabilSemCentro} />
+              )}
+              {tem(comp.estoque) && (consumo
+                ? <Entregas ctx={ctx} tops={consumo.tops} descricao={consumo.descricao} esperado={comp.estoque} />
+                : <Estoque ctx={ctx} esperado={comp.estoque} />)}
             </>
           )}
           <p className="text-2xs text-muted-foreground">
