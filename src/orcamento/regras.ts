@@ -9,7 +9,7 @@
 import type {
   CentroDoGestor, GrupoPacote, HorasPlanta, MetasVersao, Natureza, Pacote, Planta, RealizadoRow, Versao, Vetor12,
 } from "./tipos";
-import { CONSUMO_DO_PACOTE, GRUPOS, nomeDaLinhaContabil } from "./tipos";
+import { CONSUMO_DO_PACOTE, GRUPOS, naturezaDaLinha, nomeDaLinhaContabil } from "./tipos";
 
 export const zeros = (): Vetor12 => Array.from({ length: 12 }, () => 0);
 const somar = (a: Vetor12, b: Vetor12) => a.map((v, i) => (v ?? 0) + (b[i] ?? 0));
@@ -151,7 +151,9 @@ export function montarArvore({ metas, pacotes, naturezas, nomeCR, rows, cons }: 
   for (const v of metas.valores) {
     const pac = pacoteDaNat.get(v.codnat);
     if (!pac) continue;
-    const e = acc(pac, cons.de(v.codcencus), v.codnat, nomeLinha(pac, v.codnat, nomeNat.get(v.codnat) ?? `Natureza ${v.codnat}`));
+    // Pacote contábil: a meta vai para a linha do real (naturezaDaLinha).
+    const nat = naturezaDaLinha(pacoteDe.get(pac), v.codnat, naturezas);
+    const e = acc(pac, cons.de(v.codcencus), nat, nomeLinha(pac, nat, nomeNat.get(nat) ?? `Natureza ${nat}`));
     e.fixo = somar(e.fixo, v.valores);
   }
   for (const r of rows) {

@@ -81,6 +81,19 @@ export function nomeDaLinhaContabil<N extends { codnat: number; codpacote: strin
   return p?.fonteReal === "C" && naturezaDoContabil(p.codigo, naturezas)?.codnat === codnat ? p.descricao : nome;
 }
 
+/**
+ * A linha (natureza) em que uma meta aparece: num pacote contábil, toda meta do
+ * pacote vai para a natureza que leva o real, seja qual for a natureza em que
+ * foi lançada (o orçamento de 2026 tem essas metas em várias naturezas
+ * financeiras, e o real cai numa só). Nos outros pacotes, a da própria meta.
+ * CÓPIA de painel-diretoria.
+ */
+export function naturezaDaLinha<N extends { codnat: number; codpacote: string }>(
+  p: Pick<Pacote, "codigo" | "fonteReal"> | undefined, codnat: number, naturezas: readonly N[],
+): number {
+  return p?.fonteReal === "C" ? naturezaDoContabil(p.codigo, naturezas)?.codnat ?? codnat : codnat;
+}
+
 export type Pacote = {
   codigo: string;
   descricao: string;
