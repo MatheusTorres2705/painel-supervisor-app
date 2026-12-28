@@ -13,7 +13,7 @@
 // Material indireto (FONTEREAL = 'E') vem das baixas de estoque, a custo
 // médio. A folha (FONTEREAL = 'P') vem dos eventos, pela natureza do evento.
 import { CODEMP, getAny, n, primeiroDia, s, selecionar } from "./consulta";
-import { CENTRO_DO_SEM_CENTRO, CONSUMO_DO_PACOTE, type Natureza, type Pacote, type RealizadoRow } from "./tipos";
+import { CENTRO_DO_SEM_CENTRO, CONSUMO_DO_PACOTE, naturezaDoContabil, type Natureza, type Pacote, type RealizadoRow } from "./tipos";
 
 /** TOPs de baixa de estoque que o orçamento lê (as mesmas do TLC na diretoria). */
 export const BAIXA_TIPOPER_ORCAMENTO = "552, 523";
@@ -84,7 +84,6 @@ async function realizadoContabil(
   ano: number, pacotes: Pacote[], naturezas: Natureza[],
 ): Promise<{ rows: RealizadoRow[]; semVinculo: string[]; semLeitura: string[] }> {
   const contabeis = pacotes.filter(p => p.fonteReal === "C");
-  const natDo = (p: Pacote) => naturezas.find(x => x.codpacote === p.codigo);
   const alvo = contabeis.filter(p => p.contasCtb.some(prefixoSeguro));
   const fora = contabeis.filter(p => !alvo.includes(p));
   const semVinculo = fora.map(p => `${p.codigo} (contábil sem contas no cadastro)`);
@@ -102,9 +101,9 @@ async function realizadoContabil(
          AND NVL(L.NUMLOTE, 0) <> ${LOTE_APROPRIACAO_CUSTO}
        GROUP BY EXTRACT(MONTH FROM L.DTMOV), L.CODCENCUS`,
     );
-    const nat = natDo(p);
-    const codnat = nat?.codnat ?? NATUREZA_DO_CONTABIL;
-    const descrnat = nat?.descricao ?? p.descricao;
+    // Uma natureza leva o pacote inteiro (NATUREZA_DO_PACOTE_CONTABIL); a linha tem o nome do pacote.
+    const codnat = naturezaDoContabil(p.codigo, naturezas)?.codnat ?? NATUREZA_DO_CONTABIL;
+    const descrnat = p.descricao;
     // Sem centro: o do pacote, se ele tem um (CENTRO_DO_SEM_CENTRO); senão fica em 0.
     const destino = CENTRO_DO_SEM_CENTRO[p.codigo] ?? 0;
     return rows.map((r): RealizadoRow => {
@@ -180,9 +179,8 @@ async function realizadoConsumo(ano: number, pacotes: Pacote[], naturezas: Natur
        GROUP BY EXTRACT(MONTH FROM BX.DTMOV), BX.CODCENCUS`,
       { pageSize: 5000, maxPages: 2 },
     );
-    const nat = naturezas.find(x => x.codpacote === p.codigo);
-    const codnat = nat?.codnat ?? NATUREZA_DO_CONTABIL;
-    const descrnat = nat?.descricao ?? p.descricao;
+    const codnat = naturezaDoContabil(p.codigo, naturezas)?.codnat ?? NATUREZA_DO_CONTABIL;
+    const descrnat = p.descricao;
     return rows.map(r => ({
       mes: n(getAny(r, "MES")), codcencus: n(getAny(r, "CODCENCUS")), codnat,
       codpacote: p.codigo, descrnat, origem: "E" as const, valor: n(getAny(r, "VALOR")),

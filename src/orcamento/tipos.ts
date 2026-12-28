@@ -48,6 +48,39 @@ export const CENTRO_DO_SEM_CENTRO: Readonly<Record<string, number>> = {
   PREDIAL: 2020107,
 };
 
+/**
+ * A natureza que leva o realizado de um pacote CONTÁBIL e a meta dele (decisão
+ * de 28/12/2026): a da principal conta contábil do pacote. O TCBLAN não tem
+ * natureza, então o real do pacote inteiro cai numa linha só, e a meta tem de
+ * estar nessa mesma natureza. Fixa, para uma natureza nova no pacote não mudar
+ * a linha do real. Na tela a linha leva o nome do pacote. CÓPIA de painel-diretoria.
+ */
+export const NATUREZA_DO_PACOTE_CONTABIL: Readonly<Record<string, number>> = {
+  MANUTENCAO: 70202,      // peças p/ máquinas (5.3.1.05.009)
+  ENERGIA: 20502,         // energia elétrica (5.3.1.07.002)
+  CONTRATOS_APOIO: 21001, // instalação nas embarcações (5.3.1.06.006)
+  PREDIAL: 70201,         // materiais de manutenção predial (5.3.1.05.011)
+  MOVIMENTACAO: 21101,    // locação de máquinas e equipamentos (5.3.1.05.001)
+  TI_SERVICOS: 20901,     // licença de software (5.3.1.05.004)
+  RESIDUOS: 21023,        // coleta de resíduos (5.3.1.06.001)
+  COMBUSTIVEL: 70213,     // combustíveis e lubrificantes (5.3.1.08.001)
+  EPI: 70204,             // EPI (entrega TOP 1706)
+  MAT_ADM: 21303,         // bens de pequeno valor (5.3.1.05.002)
+};
+
+/** A natureza do realizado de um pacote contábil: a fixa, se continua no pacote; senão a primeira por nome. */
+export function naturezaDoContabil<N extends { codnat: number; codpacote: string }>(codpacote: string, naturezas: readonly N[]): N | undefined {
+  const fixa = NATUREZA_DO_PACOTE_CONTABIL[codpacote];
+  return naturezas.find(x => x.codpacote === codpacote && x.codnat === fixa) ?? naturezas.find(x => x.codpacote === codpacote);
+}
+
+/** O nome da linha: num pacote contábil, a natureza que leva o real aparece com o nome do pacote, como o D&A. */
+export function nomeDaLinhaContabil<N extends { codnat: number; codpacote: string }>(
+  p: Pick<Pacote, "codigo" | "descricao" | "fonteReal"> | undefined, codnat: number, naturezas: readonly N[], nome: string,
+): string {
+  return p?.fonteReal === "C" && naturezaDoContabil(p.codigo, naturezas)?.codnat === codnat ? p.descricao : nome;
+}
+
 export type Pacote = {
   codigo: string;
   descricao: string;

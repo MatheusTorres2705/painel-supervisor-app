@@ -9,7 +9,7 @@
 import type {
   CentroDoGestor, GrupoPacote, HorasPlanta, MetasVersao, Natureza, Pacote, Planta, RealizadoRow, Versao, Vetor12,
 } from "./tipos";
-import { CONSUMO_DO_PACOTE, GRUPOS } from "./tipos";
+import { CONSUMO_DO_PACOTE, GRUPOS, nomeDaLinhaContabil } from "./tipos";
 
 export const zeros = (): Vetor12 => Array.from({ length: 12 }, () => 0);
 const somar = (a: Vetor12, b: Vetor12) => a.map((v, i) => (v ?? 0) + (b[i] ?? 0));
@@ -134,6 +134,9 @@ export function montarArvore({ metas, pacotes, naturezas, nomeCR, rows, cons }: 
 }): NoPacote[] {
   const pacoteDaNat = new Map(naturezas.map(x => [x.codnat, x.codpacote]));
   const nomeNat = new Map(naturezas.map(x => [x.codnat, x.descricao]));
+  const pacoteDe = new Map(pacotes.map(p => [p.codigo, p]));
+  // Num pacote contábil, a natureza que leva o real tem o nome do pacote (a meta pode chegar antes do real).
+  const nomeLinha = (pac: string, codnat: number, nome: string) => nomeDaLinhaContabil(pacoteDe.get(pac), codnat, naturezas, nome);
   type Acc = { fixo: Vetor12; real: Vetor12; nome: string };
   const porPacote = new Map<string, Map<number, Map<number, Acc>>>();
   const acc = (pac: string, cr: number, nat: number, nome: string) => {
@@ -148,13 +151,13 @@ export function montarArvore({ metas, pacotes, naturezas, nomeCR, rows, cons }: 
   for (const v of metas.valores) {
     const pac = pacoteDaNat.get(v.codnat);
     if (!pac) continue;
-    const e = acc(pac, cons.de(v.codcencus), v.codnat, nomeNat.get(v.codnat) ?? `Natureza ${v.codnat}`);
+    const e = acc(pac, cons.de(v.codcencus), v.codnat, nomeLinha(pac, v.codnat, nomeNat.get(v.codnat) ?? `Natureza ${v.codnat}`));
     e.fixo = somar(e.fixo, v.valores);
   }
   for (const r of rows) {
     const p = contaNoPacote(r, pacotes);
     if (!p || r.mes < 1 || r.mes > 12) continue;
-    const e = acc(p.codigo, cons.de(r.codcencus), r.codnat, r.descrnat || nomeNat.get(r.codnat) || `Natureza ${r.codnat}`);
+    const e = acc(p.codigo, cons.de(r.codcencus), r.codnat, nomeLinha(p.codigo, r.codnat, r.descrnat || nomeNat.get(r.codnat) || `Natureza ${r.codnat}`));
     e.real[r.mes - 1] += r.valor;
   }
   return pacotesOrcados(pacotes).map(p => ({
